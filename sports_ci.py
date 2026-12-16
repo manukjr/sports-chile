@@ -468,12 +468,21 @@ async def fetch_group2(date_str: str, client: httpx.AsyncClient) -> tuple[list[E
 # GROUP 3 — Motor (F1 / WEC / GT World Challenge)
 # ---------------------------------------------------------------------------
 
+# Jolpica sits behind Cloudflare, which answers our browser-style HEADERS with a bot
+# challenge (403). It accepts a script that identifies itself honestly.
+JOLPICA_HEADERS = {"User-Agent": "sports-chile-schedule/1.0"}
+# One request per season, shared by all seven days of the window (Jolpica is rate limited).
+_f1_requests: dict[int, asyncio.Future] = {}
+
+
 async def _fetch_f1(year: int, target_date: datetime.date, client: httpx.AsyncClient) -> tuple[list[Event], str | None]:
     # Jolpica is the community-maintained Ergast successor
     url = f"https://api.jolpi.ca/ergast/f1/{year}.json"
     events: list[Event] = []
     try:
-        r = await client.get(url, headers=HEADERS)
+        if year not in _f1_requests:
+            _f1_requests[year] = asyncio.ensure_future(client.get(url, headers=JOLPICA_HEADERS))
+        r = await _f1_requests[year]
         r.raise_for_status()
         data = r.json()
     except Exception as exc:
